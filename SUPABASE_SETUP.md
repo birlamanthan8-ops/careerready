@@ -6,7 +6,7 @@ The local site and database migration do not expose provider credentials. The AI
 
 CareerReady currently uses Supabase Auth email/password signup, login, session refresh, and logout. If email confirmation is enabled, a new user confirms from the email link before logging in. When creating a Supabase project for this app, the earlier project setup selected South Asia (Mumbai, `ap-south-1`); keep that region for India-hosted Auth and database data. Redirect URL settings should include the local app origin and the deployed site origin.
 
-The existing account form stores a full name in Auth user metadata. It does not currently collect surname, age, date of birth, or mobile number, and does not run SMS MFA in the browser. Twilio being configured in Supabase alone does not add the app-side OTP steps. Those account fields and the SMS verification flow remain separate work from the interview and feedback features below.
+Signup collects first name, surname, email, date of birth, calculated age, mobile number in international format, and password. Email confirmation is required when enabled in Supabase. After confirmation and at each login, the app enrolls (if needed) and verifies a phone MFA factor using an SMS code before showing the signed-in account. Existing accounts created before these profile fields were added can still log in without SMS until they have a mobile number in Auth metadata. Enable Phone MFA enrollment and challenges in Supabase Auth, configure Twilio under the phone messaging provider, and add the deployed and local origins to the Auth redirect URL allowlist. SMS delivery and provider usage may incur charges.
 
 ## 1. Set the app's public Supabase connection
 

@@ -354,10 +354,20 @@ function App() {
   const [authMode, setAuthMode] = useState('signup');
   const [currentUser, setCurrentUser] = useState(null);
   const [authName, setAuthName] = useState('');
+  const [authSurname, setAuthSurname] = useState('');
+  const [authDob, setAuthDob] = useState('');
+  const [authMobile, setAuthMobile] = useState('');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authMessage, setAuthMessage] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+  const [authStep, setAuthStep] = useState('form');
+  const [authOtp, setAuthOtp] = useState('');
+  const [authFactorId, setAuthFactorId] = useState('');
+  const [authChallengeId, setAuthChallengeId] = useState('');
+  const [pendingMfaUser, setPendingMfaUser] = useState(null);
+  const [pendingMfaPhone, setPendingMfaPhone] = useState('');
+  const authMfaStartingRef = useRef('');
   const [dashboardView, setDashboardView] = useState(() => window.location.hash === '#resume-builder' ? 'resume' : window.location.hash === '#mock-interview' ? 'interview' : window.location.hash === '#ai-analysis' ? 'analysis' : window.location.hash === '#voice-test' ? 'voice-test' : window.location.hash === '#my-profile' ? 'profile' : 'home');
   const [language, setLanguage] = useState(() => { try { const saved = window.localStorage.getItem(languageStorageKey); return saved === 'hi' || saved === 'hinglish' ? saved : 'en'; } catch { return 'en'; } });
   const t = value => localize(language, value);
@@ -387,6 +397,72 @@ function App() {
   const [project, setProject] = useState('Campus Connect — Built a student community portal with React and Firebase.');
   const [resumeSaved, setResumeSaved] = useState(false);
   const [analysisDraft, setAnalysisDraft] = useState('');
+  const completeAuthenticatedUser = user => {
+    setCurrentUser(user || null);
+    if (user?.email) setEmail(user.email);
+    const metadata = user?.user_metadata || {};
+    const fullName = metadata.full_name || [metadata.first_name, metadata.last_name].filter(Boolean).join(' ');
+    if (fullName) setName(fullName);
+    setAuthOpen(false);
+    setAuthStep('form');
+    setAuthOtp('');
+    setPendingMfaUser(null);
+    authMfaStartingRef.current = '';
+  };
+  const beginPhoneVerification = async user => {
+    if (!user || !supabase) { completeAuthenticatedUser(user); return; }
+    if (authMfaStartingRef.current === user.id) return;
+    authMfaStartingRef.current = user.id;
+    setCurrentUser(null);
+    setPendingMfaUser(user);
+    setAuthOpen(true);
+    setAuthBusy(true);
+    setAuthMessage('');
+    try {
+      const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (assurance.error) throw assurance.error;
+      if (assurance.data?.currentLevel === 'aal2') { completeAuthenticatedUser(user); return; }
+
+      const listed = await supabase.auth.mfa.listFactors();
+      if (listed.error) throw listed.error;
+      const phoneFactors = listed.data?.phone || [];
+      let factor = phoneFactors.find(item => item.status === 'verified');
+      if (!factor) {
+        const phone = String(user.user_metadata?.mobile_no || '').replace(/[ ()-]/g, '');
+        if (!phone) { completeAuthenticatedUser(user); return; }
+        if (!/^\+[1-9][0-9]{7,14}$/.test(phone)) throw new Error('PHONE_PROFILE_INVALID');
+        factor = phoneFactors.find(item => item.status === 'unverified' && item.phone === phone);
+        if (!factor) {
+          const enrolled = await supabase.auth.mfa.enroll({ factorType: 'phone', friendlyName: 'CareerReady SMS', phone });
+          if (enrolled.error) throw enrolled.error;
+          factor = enrolled.data;
+        }
+      }
+      const challenge = await supabase.auth.mfa.challenge({ factorId: factor.id });
+      if (challenge.error) throw challenge.error;
+      setAuthFactorId(factor.id);
+      setAuthChallengeId(challenge.data.id);
+      setPendingMfaPhone(factor.phone || user.user_metadata?.mobile_no || '');
+      setAuthOtp('');
+      setAuthStep('sms');
+      setAuthMessage(language === 'hi' ? 'SMS से भेजा verification code डालें।' : language === 'hinglish' ? 'SMS se bheja verification code enter karein.' : 'Enter the verification code sent by SMS.');
+    } catch {
+      authMfaStartingRef.current = '';
+      setAuthStep('form');
+      setAuthMessage(language === 'hi' ? 'SMS verification शुरू नहीं हो सका। Supabase phone MFA और Twilio सेटिंग जाँचें।' : language === 'hinglish' ? 'SMS verification start nahi ho paya. Supabase phone MFA aur Twilio settings check karein.' : 'SMS verification could not start. Check Supabase phone MFA and Twilio settings.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+  const signupAge = birthDate => {
+    if (!birthDate) return '';
+    const birth = new Date(birthDate + 'T00:00:00');
+    if (Number.isNaN(birth.getTime()) || birth > new Date()) return '';
+    const today = new Date();
+    let age = today.getFullYear() - birth.getFullYear();
+    if (today.getMonth() < birth.getMonth() || (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate())) age -= 1;
+    return age >= 0 && age <= 120 ? age : '';
+  };
   useEffect(() => {
     try { window.localStorage.setItem(languageStorageKey, language); } catch { /* Language selection can stay in memory if storage is unavailable. */ }
   }, [language]);
@@ -396,20 +472,32 @@ function App() {
   useEffect(() => {
     if (!supabaseConfigured || !supabase) return undefined;
     let active = true;
+    const acceptSession = user => {
+      if (!user) {
+        authMfaStartingRef.current = '';
+        setPendingMfaUser(null);
+        setCurrentUser(null);
+        return;
+      }
+      if (user.user_metadata?.mobile_no) {
+        setCurrentUser(null);
+        window.setTimeout(() => { if (active) void beginPhoneVerification(user); }, 0);
+        return;
+      }
+      completeAuthenticatedUser(user);
+    };
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!active) return;
-      const user = session?.user || null;
-      setCurrentUser(user);
-      if (user?.email) setEmail(user.email);
-      const fullName = user?.user_metadata?.full_name;
-      if (fullName) setName(fullName);
+      if (active) acceptSession(session?.user || null);
     }).catch(() => { if (active) setCurrentUser(null); });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       const user = session?.user || null;
-      setCurrentUser(user);
-      if (user?.email) setEmail(user.email);
-      const fullName = user?.user_metadata?.full_name;
-      if (fullName) setName(fullName);
+      if (user?.user_metadata?.mobile_no) {
+        setCurrentUser(null);
+        window.setTimeout(() => { if (active) void beginPhoneVerification(user); }, 0);
+      } else {
+        setCurrentUser(user);
+        if (user?.email) setEmail(user.email);
+      }
     });
     return () => { active = false; subscription.unsubscribe(); };
   }, []);
@@ -478,7 +566,7 @@ function App() {
     return { key, label: date.toLocaleDateString(language === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'short' }), average: averageScore(scores), count: scores.length };
   });
   const closeMenu = () => setMenuOpen(false);
-  const openAuth = mode => { setAuthMode(mode); setAuthMessage(''); setAuthPassword(''); if (currentUser?.email) setAuthEmail(currentUser.email); setAuthOpen(true); closeMenu(); };
+  const openAuth = mode => { setAuthMode(mode); setAuthStep('form'); setAuthMessage(''); setAuthPassword(''); setAuthOtp(''); if (currentUser?.email) setAuthEmail(currentUser.email); setAuthOpen(true); closeMenu(); };
   const handleAuthSubmit = async event => {
     event.preventDefault();
     setAuthMessage('');
@@ -486,27 +574,70 @@ function App() {
     const normalizedEmail = authEmail.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) { setAuthMessage(t('Enter a valid email address.')); return; }
     if (authPassword.length < 8) { setAuthMessage(t('Use a password with at least 8 characters.')); return; }
-    if (authMode === 'signup' && !authName.trim()) { setAuthMessage(t('Your name is required.')); return; }
+
+    let profile = null;
+    if (authMode === 'signup') {
+      const firstName = authName.trim();
+      const surname = authSurname.trim();
+      const birthDate = authDob.trim();
+      const age = signupAge(birthDate);
+      const mobile = authMobile.replace(/[ ()-]/g, '');
+      if (!firstName || !surname) { setAuthMessage(language === 'hi' ? 'पहला नाम और उपनाम भरें।' : language === 'hinglish' ? 'First name aur surname dono bharein.' : 'Enter your first name and surname.'); return; }
+      if (!birthDate || age === '' || age < 1) { setAuthMessage(language === 'hi' ? 'सही जन्मतिथि चुनें।' : language === 'hinglish' ? 'Valid date of birth choose karein.' : 'Enter a valid date of birth.'); return; }
+      if (!/^\+[1-9][0-9]{7,14}$/.test(mobile)) { setAuthMessage(language === 'hi' ? 'मोबाइल नंबर country code के साथ लिखें, जैसे +91 98765 43210।' : language === 'hinglish' ? 'Mobile number country code ke saath likhein, jaise +91 98765 43210.' : 'Enter your mobile number with country code, such as +91 98765 43210.'); return; }
+      profile = { first_name: firstName, last_name: surname, full_name: firstName + ' ' + surname, age, date_of_birth: birthDate, mobile_no: mobile };
+    }
+
     setAuthBusy(true);
     try {
       const response = authMode === 'signup'
-        ? await supabase.auth.signUp({ email: normalizedEmail, password: authPassword, options: { data: { full_name: authName.trim() } } })
+        ? await supabase.auth.signUp({ email: normalizedEmail, password: authPassword, options: { data: profile } })
         : await supabase.auth.signInWithPassword({ email: normalizedEmail, password: authPassword });
       if (response.error) throw response.error;
       setAuthPassword('');
+      const user = response.data.user || response.data.session?.user || null;
       if (authMode === 'signup' && !response.data.session) {
-        setAuthMessage(t('Check your email to confirm your account, then log in.'));
+        setAuthMessage(language === 'hi' ? 'ईमेल से अकाउंट कन्फर्म करें। उसके बाद SMS code से मोबाइल verify करें।' : language === 'hinglish' ? 'Email se account confirm karein, phir SMS code se mobile verify karein.' : 'Confirm your account from the email link, then verify your mobile with an SMS code.');
         return;
       }
-      const user = response.data.user || response.data.session?.user || null;
-      setCurrentUser(user);
-      if (user?.email) setEmail(user.email);
-      const fullName = user?.user_metadata?.full_name || authName.trim();
-      if (fullName) setName(fullName);
-      setAuthOpen(false);
+      await beginPhoneVerification(user);
     } catch (error) {
       const message = String(error?.message || '').toLowerCase();
       setAuthMessage(message.includes('already registered') || message.includes('already been registered') ? t('This email is already registered. Try logging in.') : message.includes('invalid login') || message.includes('invalid email or password') ? t('Invalid email or password. Please try again.') : t('Something went wrong. Please try again.'));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+  const handleAuthOtpSubmit = async event => {
+    event.preventDefault();
+    if (!supabase || !authFactorId || !authChallengeId) return;
+    const code = authOtp.trim();
+    if (!/^[0-9]{6,8}$/.test(code)) { setAuthMessage(language === 'hi' ? '6–8 अंकों का SMS code लिखें।' : language === 'hinglish' ? '6–8 digit ka SMS code likhein.' : 'Enter the 6–8 digit SMS code.'); return; }
+    setAuthBusy(true);
+    setAuthMessage('');
+    try {
+      const verification = await supabase.auth.mfa.verify({ factorId: authFactorId, challengeId: authChallengeId, code });
+      if (verification.error) throw verification.error;
+      const { data, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      completeAuthenticatedUser(data.session?.user || pendingMfaUser);
+    } catch {
+      setAuthMessage(language === 'hi' ? 'Code गलत या expire हो गया। फिर जाँचें या नया code भेजें।' : language === 'hinglish' ? 'Code galat ya expire ho gaya. Dobara check karein ya naya code bhejein.' : 'That code was incorrect or expired. Check it or request a new code.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+  const resendAuthOtp = async () => {
+    if (!supabase || !authFactorId || authBusy) return;
+    setAuthBusy(true);
+    setAuthMessage('');
+    try {
+      const challenge = await supabase.auth.mfa.challenge({ factorId: authFactorId });
+      if (challenge.error) throw challenge.error;
+      setAuthChallengeId(challenge.data.id);
+      setAuthMessage(language === 'hi' ? 'नया SMS code भेजा गया।' : language === 'hinglish' ? 'Naya SMS code bhej diya.' : 'A new SMS code was sent.');
+    } catch {
+      setAuthMessage(language === 'hi' ? 'नया code नहीं भेजा जा सका। बाद में कोशिश करें।' : language === 'hinglish' ? 'Naya code nahi bhej paye. Baad mein try karein.' : 'Could not resend the code. Please try again later.');
     } finally {
       setAuthBusy(false);
     }
@@ -662,7 +793,7 @@ function App() {
 
     <div className="auth-strip">{currentUser ? <div className="auth-account-state"><span><b>{t('Signed in as')}</b> {currentUser.email}</span><button className="nav-cta auth-strip-button" type="button" onClick={handleLogout}>{t('Log out')} <LogIn size={15}/></button></div> : <button className="nav-cta auth-strip-button" type="button" onClick={() => openAuth('signup')}>{t('Sign up / Log in')} <LogIn size={15}/></button>}</div>
 
-    {authOpen&&<div className="auth-overlay" onMouseDown={event => {if(event.target === event.currentTarget) setAuthOpen(false)}}><section className="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-dialog-title"><button type="button" className="auth-dialog-close" aria-label={t('Close account dialog')} onClick={() => setAuthOpen(false)}><X size={17}/></button><span className="auth-dialog-icon"><LogIn size={19}/></span><small className="auth-dialog-eyebrow">CAREERREADY ACCOUNT</small><h2 id="auth-dialog-title">{authMode === 'signup' ? t('Create your account') : t('Welcome back')}</h2><p className="auth-dialog-lede">{authMode === 'signup' ? t('Keep your career preparation organized.') : t('Continue your CareerReady journey.')}</p><div className="auth-mode-tabs" role="tablist" aria-label={t('Account action')}><button type="button" role="tab" aria-selected={authMode === 'signup'} className={authMode === 'signup' ? 'is-selected' : ''} onClick={() => {setAuthMode('signup');setAuthMessage('')}}>{t('Sign up')}</button><button type="button" role="tab" aria-selected={authMode === 'login'} className={authMode === 'login' ? 'is-selected' : ''} onClick={() => {setAuthMode('login');setAuthMessage('')}}>{t('Log in')}</button></div>{!supabaseConfigured&&<div className="auth-local-notice"><b>{t('Account setup needed')}</b><p>{t('Add your Supabase URL and public key to the project .env file, then restart the app.')}</p></div>}<form className="auth-form" onSubmit={handleAuthSubmit}>{authMode === 'signup'&&<label>{t('Full name')}<input autoComplete="name" value={authName} onChange={event=>setAuthName(event.target.value)} placeholder={t('Enter your name')} required/></label>}<label>{t('Email address')}<input type="email" autoComplete="email" value={authEmail} onChange={event=>setAuthEmail(event.target.value)} placeholder={t('Enter your email')} required/></label><label>{t('Password')}<input type="password" autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} minLength={8} value={authPassword} onChange={event=>setAuthPassword(event.target.value)} placeholder={t('At least 8 characters')} required/></label>{authMessage&&<p className="auth-message" role="status">{authMessage}</p>}<button type="submit" className="nav-cta auth-submit-button" disabled={!supabaseConfigured||authBusy}>{authBusy ? (authMode === 'signup' ? t('Creating account…') : t('Logging in…')) : (authMode === 'signup' ? t('Create account') : t('Log in'))} <ArrowRight size={15}/></button></form><p className="auth-local-note">{t('Account access is hosted in your Supabase project.')}</p></section></div>}
+    {authOpen && <div className="auth-overlay" onMouseDown={event => {if(event.target === event.currentTarget && authStep !== 'sms') setAuthOpen(false)}}><section className="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-dialog-title"><button type="button" className="auth-dialog-close" aria-label={t('Close account dialog')} onClick={() => {if(authStep !== 'sms') setAuthOpen(false)}}><X size={17}/></button><span className="auth-dialog-icon"><LogIn size={19}/></span><small className="auth-dialog-eyebrow">CAREERREADY ACCOUNT</small><h2 id="auth-dialog-title">{authStep === 'sms' ? (language === 'hi' ? 'मोबाइल नंबर सत्यापित करें' : language === 'hinglish' ? 'Mobile verify karein' : 'Verify your mobile') : authMode === 'signup' ? t('Create your account') : t('Welcome back')}</h2><p className="auth-dialog-lede">{authStep === 'sms' ? (language === 'hi' ? 'आपके खाते को सुरक्षित रखने के लिए SMS code डालें।' : language === 'hinglish' ? 'Account secure karne ke liye SMS code enter karein.' : 'Enter the SMS code to secure your account.') : authMode === 'signup' ? t('Keep your career preparation organized.') : t('Continue your CareerReady journey.')}</p>{authStep !== 'sms' && <div className="auth-mode-tabs" role="tablist" aria-label={t('Account action')}><button type="button" role="tab" aria-selected={authMode === 'signup'} className={authMode === 'signup' ? 'is-selected' : ''} onClick={() => {setAuthMode('signup');setAuthMessage('')}}>{t('Sign up')}</button><button type="button" role="tab" aria-selected={authMode === 'login'} className={authMode === 'login' ? 'is-selected' : ''} onClick={() => {setAuthMode('login');setAuthMessage('')}}>{t('Log in')}</button></div>}{!supabaseConfigured&&<div className="auth-local-notice"><b>{t('Account setup needed')}</b><p>{t('Add your Supabase URL and public key to the project .env file, then restart the app.')}</p></div>}{authStep === 'sms' ? <form className="auth-form" onSubmit={handleAuthOtpSubmit}><p className="auth-otp-destination">{language === 'hi' ? 'SMS code भेजा गया:' : language === 'hinglish' ? 'SMS code bheja gaya:' : 'SMS code sent to:'} {pendingMfaPhone}</p><label>SMS verification code<input type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,8}" minLength={6} maxLength={8} value={authOtp} onChange={event=>setAuthOtp(event.target.value.replace(/[^0-9]/g, '').slice(0, 8))} placeholder="123456" required/></label>{authMessage&&<p className="auth-message" role="status">{authMessage}</p>}<div className="auth-otp-actions"><button type="submit" className="nav-cta auth-submit-button" disabled={!supabaseConfigured||authBusy}>{authBusy ? (language === 'hi' ? 'जाँच हो रही है…' : language === 'hinglish' ? 'Verify ho raha hai…' : 'Verifying…') : (language === 'hi' ? 'Code जाँचें' : language === 'hinglish' ? 'Code verify karein' : 'Verify code')} <ArrowRight size={15}/></button><button type="button" className="auth-inline-link" onClick={resendAuthOtp} disabled={!supabaseConfigured||authBusy}>{language === 'hi' ? 'नया code भेजें' : language === 'hinglish' ? 'Naya code bhejein' : 'Resend code'}</button></div></form> : <form className="auth-form" onSubmit={handleAuthSubmit}>{authMode === 'signup'&&<div className="auth-two-column"><label>{language === 'hi' ? 'पहला नाम' : language === 'hinglish' ? 'First name' : 'First name'}<input autoComplete="given-name" value={authName} onChange={event=>setAuthName(event.target.value)} placeholder={language === 'hi' ? 'अपना पहला नाम' : 'First name'} required/></label><label>{language === 'hi' ? 'उपनाम' : language === 'hinglish' ? 'Surname' : 'Surname'}<input autoComplete="family-name" value={authSurname} onChange={event=>setAuthSurname(event.target.value)} placeholder={language === 'hi' ? 'अपना उपनाम' : 'Surname'} required/></label><label>{language === 'hi' ? 'जन्मतिथि' : language === 'hinglish' ? 'Date of birth' : 'Date of birth'}<input type="date" autoComplete="bday" max={localDateKey()} value={authDob} onChange={event=>setAuthDob(event.target.value)} required/></label><label>{language === 'hi' ? 'उम्र' : language === 'hinglish' ? 'Age' : 'Age'}<input type="number" value={signupAge(authDob)} readOnly aria-readonly="true" placeholder={language === 'hi' ? 'जन्मतिथि से निकलेगी' : 'Calculated from DOB'}/></label></div>}<label>{t('Email address')}<input type="email" autoComplete="email" value={authEmail} onChange={event=>setAuthEmail(event.target.value)} placeholder={t('Enter your email')} required/></label>{authMode === 'signup'&&<label>{language === 'hi' ? 'मोबाइल नंबर (country code सहित)' : language === 'hinglish' ? 'Mobile number (country code ke saath)' : 'Mobile number (with country code)'}<input type="tel" autoComplete="tel" value={authMobile} onChange={event=>setAuthMobile(event.target.value)} placeholder="+91 98765 43210" required/></label>}<label>{t('Password')}<input type="password" autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} minLength={8} value={authPassword} onChange={event=>setAuthPassword(event.target.value)} placeholder={t('At least 8 characters')} required/></label>{authMessage&&<p className="auth-message" role="status">{authMessage}</p>}<button type="submit" className="nav-cta auth-submit-button" disabled={!supabaseConfigured||authBusy}>{authBusy ? (authMode === 'signup' ? t('Creating account…') : t('Logging in…')) : (authMode === 'signup' ? t('Create account') : t('Log in'))} <ArrowRight size={15}/></button></form>}<p className="auth-local-note">{authStep === 'sms' ? (language === 'hi' ? 'Email confirmation के बाद यह SMS verification है।' : language === 'hinglish' ? 'Email confirm ke baad ye SMS verification hai.' : 'This SMS check follows your email confirmation.') : t('Account access is hosted in your Supabase project.')}</p></section></div>}
 
     <main>
       <section className="hero section-wrap" id="home">
