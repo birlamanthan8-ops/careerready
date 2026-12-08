@@ -6,7 +6,15 @@ The local site and database migration do not expose provider credentials. The AI
 
 CareerReady currently uses Supabase Auth email/password signup, login, session refresh, and logout. If email confirmation is enabled, a new user confirms from the email link before logging in. When creating a Supabase project for this app, the earlier project setup selected South Asia (Mumbai, `ap-south-1`); keep that region for India-hosted Auth and database data. Redirect URL settings should include the local app origin and the deployed site origin.
 
-Signup collects first name, surname, email, date of birth, calculated age, mobile number in international format, and password. Email confirmation is required when enabled in Supabase. After confirmation and at each login, the app enrolls (if needed) and verifies a phone MFA factor using an SMS code before showing the signed-in account. Existing accounts created before these profile fields were added can still log in without SMS until they have a mobile number in Auth metadata. Enable Phone MFA enrollment and challenges in Supabase Auth, configure Twilio under the phone messaging provider, and add the deployed and local origins to the Auth redirect URL allowlist. SMS delivery and provider usage may incur charges.
+Signup collects first name, surname, email, date of birth, calculated age, mobile number in international format, and password. If email confirmation is enabled, the user must confirm the email before the app begins SMS verification. Each later login with a mobile number in Auth metadata also requires SMS verification before the app opens.
+
+Before testing signup, in the Supabase Dashboard:
+
+1. Under **Authentication → Multi-Factor Authentication**, allow phone factor enrollment and verification. The app uses the enrollment, challenge, and verify steps.
+2. Under **Authentication → Sign In / Providers → Phone**, enable phone messaging and keep the existing Twilio configuration. Supabase uses the phone messaging provider for phone MFA too.
+3. Under **Authentication → URL Configuration**, set the Site URL to `https://birlamanthan8-ops.github.io/careerready/` after publishing. Add these redirect URLs: `http://localhost:5173/`, `http://localhost:5174/`, and `https://birlamanthan8-ops.github.io/careerready/`.
+
+Existing accounts created before the profile fields were added can still log in without SMS until they have a mobile number in Auth metadata. Phone MFA and SMS provider usage may incur charges; check your Supabase and Twilio plans before broad use.
 
 ## 1. Set the app's public Supabase connection
 
@@ -41,7 +49,7 @@ The function allows 20 AI requests per address in a 10-minute window. Review the
 
 ## 4. Configure GitHub Pages
 
-In the GitHub repository's Actions secrets, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Enable Pages with GitHub Actions as its source, then run the workflow from the Actions tab. It is manual-only so a public deployment cannot accidentally run before the Supabase settings exist. No Gemini secret belongs in GitHub Actions because it is used only by Supabase.
+In the GitHub repository, open **Settings → Secrets and variables → Actions** and add repository secrets `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Then open **Settings → Pages** and select **GitHub Actions** as the build and deployment source. After both secrets are saved, open **Actions → Deploy to GitHub Pages → Run workflow**, select `main`, and wait for the run to succeed. This workflow is manual-only so a public deployment cannot run before the Supabase settings exist. Do not add a Gemini secret to GitHub Actions; Gemini is used only by the Supabase Edge Function.
 
 ## 5. Search indexing
 

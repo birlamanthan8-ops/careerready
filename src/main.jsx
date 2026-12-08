@@ -591,7 +591,7 @@ function App() {
     setAuthBusy(true);
     try {
       const response = authMode === 'signup'
-        ? await supabase.auth.signUp({ email: normalizedEmail, password: authPassword, options: { data: profile } })
+        ? await supabase.auth.signUp({ email: normalizedEmail, password: authPassword, options: { data: profile, emailRedirectTo: window.location.origin + window.location.pathname } })
         : await supabase.auth.signInWithPassword({ email: normalizedEmail, password: authPassword });
       if (response.error) throw response.error;
       setAuthPassword('');
