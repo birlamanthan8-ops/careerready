@@ -17,4 +17,3 @@ Feedback is inserted into `product_feedback`. Row-level security permits inserts
 ## GitHub Pages and search
 
 The workflow in `.github/workflows/deploy-pages.yml` builds the `careerready` repository for GitHub Pages. Add the repository secrets `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, then enable Pages with GitHub Actions as the build source and run the workflow from the Actions tab. After deployment, the site URL is `https://birlamanthan8-ops.github.io/careerready/`. The sitemap is at `/careerready/sitemap.xml`; Google Search Console ownership and sitemap submission still need to be completed by the site owner. Crawling or inclusion in search results is not guaranteed.
-
