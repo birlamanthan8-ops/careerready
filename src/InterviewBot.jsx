@@ -6,8 +6,7 @@ const copy = {
   en: {
     title: 'Interview Practice',
     description: 'A text-first interview coach that starts when you are ready.',
-    greeting: 'Hi, I’m your CareerReady interviewer. Would you like to start your interview? Do you have any questions? Let’s begin the chat.',
-    category: 'INTERVIEW CATEGORY',
+    greeting: 'Hi, I’m your CareerReady interviewer.\nWould you like to start your interview?\nDo you have any questions?\nLet’s begin the chat.',
     ready: 'I’m ready to start',
     ask: 'I have a question',
     askPlaceholder: 'Ask about the interview before we begin…',
@@ -39,8 +38,7 @@ const copy = {
   hi: {
     title: 'इंटरव्यू अभ्यास',
     description: 'लिखकर इंटरव्यू का अभ्यास करें; शुरुआत आप तैयार होने पर करें।',
-    greeting: 'नमस्ते, मैं CareerReady की इंटरव्यूअर हूँ। क्या आप इंटरव्यू शुरू करना चाहेंगे? क्या आपका कोई सवाल है? चलिए, बातचीत शुरू करते हैं।',
-    category: 'इंटरव्यू श्रेणी',
+    greeting: 'नमस्ते, मैं CareerReady की इंटरव्यूअर हूँ।\nक्या आप इंटरव्यू शुरू करना चाहेंगे?\nक्या आपका कोई सवाल है?\nचलिए, बातचीत शुरू करते हैं।',
     ready: 'हाँ, मैं तैयार हूँ',
     ask: 'मेरा एक सवाल है',
     askPlaceholder: 'शुरू करने से पहले इंटरव्यू के बारे में पूछें…',
@@ -72,8 +70,7 @@ const copy = {
   hinglish: {
     title: 'Interview Practice',
     description: 'Text mein interview practice karein; ready hone par shuru karein.',
-    greeting: 'Namaste, main CareerReady ki interviewer hoon. Kya aap interview shuru karna chahenge? Koi sawaal hai? Chaliye, chat shuru karte hain.',
-    category: 'INTERVIEW CATEGORY',
+    greeting: 'Namaste, main CareerReady ki interviewer hoon.\nKya aap interview shuru karna chahenge?\nKoi sawaal hai?\nChaliye, chat shuru karte hain.',
     ready: 'Haan, main ready hoon',
     ask: 'Mera ek sawaal hai',
     askPlaceholder: 'Shuru karne se pehle interview ke baare mein poochhein…',
@@ -107,8 +104,7 @@ const copy = {
 export default function InterviewBot({ language, questions, localize, onScore }) {
   const text = copy[language] || copy.en;
   const t = key => text[key] || copy.en[key] || key;
-  const categories = Object.keys(questions);
-  const [category, setCategory] = useState('HR Interview');
+  const category = 'HR Interview';
   const [phase, setPhase] = useState('welcome');
   const [questionIndex, setQuestionIndex] = useState(0);
   const [answer, setAnswer] = useState('');
@@ -237,7 +233,6 @@ export default function InterviewBot({ language, questions, localize, onScore })
         <div className="interview-bot-message interview-bot-message--assistant"><span><Sparkles size={14}/></span><p>{t('greeting')}</p></div>
         {warmupMessages.map((message, index) => <div key={`${message.role}-${index}`} className={`interview-bot-message interview-bot-message--${message.role}`}><p>{message.text}</p></div>)}
       </div>
-      <div className="voice-test-settings"><label>{t('category')}<select value={category} onChange={event => {setCategory(event.target.value);setQuestionIndex(0);setWarmupMessages([]);setStatus('');}}>{categories.map(item => <option key={item} value={item}>{localize(language, item)}</option>)}</select></label></div>
       <p className="interview-bot-before-start">{t('beforeStart')}</p>
       {warmupOpen && <form className="interview-bot-warmup" onSubmit={askBeforeStarting}><label htmlFor="interview-warmup-question">{t('ask')}</label><textarea id="interview-warmup-question" rows={2} maxLength={1000} value={warmupInput} onChange={event => setWarmupInput(event.target.value)} placeholder={t('askPlaceholder')}/><button type="submit" className="button button-light" disabled={busy}>{busy ? <LoaderCircle className="interview-bot-spinner" size={15}/> : <Send size={15}/>} {t('sendQuestion')}</button></form>}
       <div className="interview-bot-actions"><button type="button" className="button button-light" onClick={() => {setWarmupOpen(true);setStatus('');}}>{t('ask')}</button><button type="button" className="button button-dark" onClick={startInterview}>{t('ready')} <ArrowRight size={15}/></button></div>
